@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# lexlegis for Godot: run from the root of a Godot project that has addons/lexlegis and a laws/ directory.
+# Usage: lexlegis [--json=<file>] [--law=<name>]      Set GODOT to the Godot binary if it is not `godot`.
+# Exit codes: 0 all laws passed, 1 a law failed, 2 the laws did not run (or Godot ended before it reported).
+set -u
+godot=${GODOT:-godot}
+project=${LEXLEGIS_PROJECT:-$PWD}
+export LEXLEGIS_CWD=$PWD
+
+# Global classes (LexlegisLaw) need an import after the addon or a law changes.
+cache="$project/.godot/global_script_class_cache.cfg"
+if [ ! -f "$cache" ] || [ -n "$(find "$project/addons/lexlegis" "$project/laws" -name '*.gd' -newer "$cache" 2>/dev/null | head -1)" ]; then
+  "$godot" --headless --path "$project" --import >/dev/null 2>&1
+fi
+
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+"$godot" --headless --path "$project" -s res://addons/lexlegis/internal/cli.gd -- "$@" 2>&1 | tee "$out"
+code=$(sed -n 's/^lexlegis-exit:\([012]\)$/\1/p' "$out" | tail -1)
+if [ -z "$code" ]; then
+  echo "lexlegis: Godot ended before the command reported, so the laws did not run to the end." >&2
+  exit 2
+fi
+exit "$code"
